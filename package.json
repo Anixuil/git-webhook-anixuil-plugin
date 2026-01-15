@@ -1,7 +1,7 @@
 {
   "name": "koishi-plugin-git-webhook-anixuil-plugin",
   "description": "Koishi 插件：处理 GitHub/Gitee/GitLab Webhook 事件",
-  "version": "0.0.10",
+  "version": "0.0.11",
   "author": "anixuil",
   "contributors": [
     {

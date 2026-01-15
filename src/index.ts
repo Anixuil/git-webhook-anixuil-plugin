@@ -15,7 +15,7 @@ export const inject = ['server', 'database', 'chatluna']
 
 export interface Config {
   path: string
-  channelId: string
+  channelIds: string[]
   secret?: string
   debugger?: boolean
   ai?: {
@@ -42,7 +42,7 @@ export interface Config {
 
 export const Config: Schema<Config> = Schema.object({
   path: Schema.string().default('/anixuil-webhook').description('Webhook 接收路径'),
-  channelId: Schema.string().required().description('消息发送的目标频道 ID'),
+  channelIds: Schema.array(Schema.string()).required().description('消息发送的目标频道 ID 列表'),
   secret: Schema.string().role('secret').description('全局默认 Webhook 秘钥 (可选)'),
   debugger: Schema.boolean().default(true).description('是否开启详细健康日志'),
   ai: Schema.object({
@@ -305,16 +305,18 @@ async function handleWebhook(koaCtx: any, config: Config, logger: any, ctx: Cont
     }
 
     if (message) {
-      if (config.debugger) logger.info(`[Health Check] 消息生成成功，准备发送到频道 ${config.channelId}`)
+      if (config.debugger) logger.info(`[Health Check] 消息生成成功，准备发送到频道: ${config.channelIds.join(', ')}`)
       const parts = splitMessage(message)
       if (config.debugger) logger.info(`[Health Check] 消息已切分为 ${parts.length} 部分`)
       
-      for (let i = 0; i < parts.length; i++) {
-        if (config.debugger) logger.info(`[Health Check] 正在发送第 ${i + 1}/${parts.length} 部分消息...`)
-        await ctx.bots[0].sendMessage(config.channelId, parts[i])
+      for (const channelId of config.channelIds) {
+        for (let i = 0; i < parts.length; i++) {
+          if (config.debugger) logger.info(`[Health Check] 正在发送到 ${channelId} 第 ${i + 1}/${parts.length} 部分消息...`)
+          await ctx.bots[0].sendMessage(channelId, parts[i])
+        }
       }
 
-      if (config.debugger) logger.info(`[Health Check] 所有消息部分已成功发送`)
+      if (config.debugger) logger.info(`[Health Check] 所有消息部分已成功发送到所有频道`)
       koaCtx.status = 200
       koaCtx.body = 'Success'
     } else {
