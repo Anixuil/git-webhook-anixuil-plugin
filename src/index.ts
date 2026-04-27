@@ -48,26 +48,28 @@ export const Config: Schema<Config> = Schema.object({
   ai: Schema.object({
     enabled: Schema.boolean().default(false).description('是否开启 AI 代码分析'),
     model: Schema.dynamic('model').description('使用的模型'),
-    prompt: Schema.string().role('textarea').default(`你是一个高级代码审查专家。请根据提供的代码变更（Diff）和提交信息（Commits），进行深度的代码审查。
+    prompt: Schema.string().role('textarea').default(`
+      你是一个高级代码审查专家。请根据提供的代码变更（Diff）和提交信息（Commits），进行深度的代码审查。
 
-请严格按照以下格式输出：
+请严格按照以下格式输出(注意不要用markdown的形式，用纯文本的形式，但是要注意布局排版)：
 
-### 📝 更改概述
-(简要描述本次更改的主要内容和目的)
+📝 更改概述
+(谁提交的，什么时间点提交的，以及简要描述本次更改的主要内容和目的)
 
-### 📊 更改评分
+📊 更改评分
 (分值 0-10，并简述理由)
 
-### 🔍 问题分析
-(列出发现的潜在 Bug、性能问题、安全隐患或代码风格问题。如果没有，请说明“未发现明显问题”。)
+🔍 问题分析
+(分值 0-10，分支越高代表问题越严重，列出发现的潜在 Bug、性能问题、安全隐患或代码风格问题。如果没有，请说明“未发现明显问题”。)
 
-### 💡 优化建议
+💡 优化建议
 (针对发现的问题或可改进的代码，提供具体的优化建议或代码片段。)
 
-### 🏁 总结
-(对本次代码提交的整体评价)
+🏁 总结
+(分值 0-10，结合之前的内容以及分值，对本次代码提交的整体进行评分和评价)
 
-注意：请保持回答简洁专业，直接输出内容，不要包含额外的解释。`).description('系统提示词'),
+注意：请保持回答简洁专业，直接输出内容，不要包含额外的解释。
+`).description('系统提示词'),
   }).description('AI 设置'),
   github: Schema.object({
     enabled: Schema.boolean().default(true).description('是否启用 GitHub 支持'),
@@ -149,7 +151,7 @@ index 1234567..890abcd 100644
       message += eventMsg
 
       if (config.ai?.enabled) {
-        message += '\n\n正在进行模拟 AI 分析...'
+        message += '\n\n'
         try {
           const analysis = await analyzeCode(ctx, config, mockDiff, mockPayload.commits)
           if (analysis) {
@@ -219,6 +221,11 @@ async function handleWebhook(koaCtx: any, config: Config, logger: any, ctx: Cont
   if (config.debugger) logger.info(`[Health Check] 收到 Webhook 请求，正在处理...`)
   const payload = koaCtx.request.body
   const headers = koaCtx.headers
+
+  if (config.debugger) {
+    logger.info(`[Debug] Payload: ${JSON.stringify(payload, null, 2)}`)
+    logger.info(`[Debug] Headers: ${JSON.stringify(headers, null, 2)}`)
+  }
 
   if (!payload) {
     logger.warn(`收到来自 ${koaCtx.ip} 的空 Webhook 请求 (可能缺少 BodyParser)`)
@@ -308,7 +315,7 @@ async function handleWebhook(koaCtx: any, config: Config, logger: any, ctx: Cont
       if (config.debugger) logger.info(`[Health Check] 消息生成成功，准备发送到频道: ${config.channelIds.join(', ')}`)
       const parts = splitMessage(message)
       if (config.debugger) logger.info(`[Health Check] 消息已切分为 ${parts.length} 部分`)
-      
+
       for (const channelId of config.channelIds) {
         for (let i = 0; i < parts.length; i++) {
           if (config.debugger) logger.info(`[Health Check] 正在发送到 ${channelId} 第 ${i + 1}/${parts.length} 部分消息...`)
@@ -445,13 +452,19 @@ async function handleGitlabEvent(ctx: Context, config: Config, event: string | s
 }
 
 async function fetchGithubDiff(ctx: Context, config: Config, payload: any): Promise<string | null> {
+  const logger = ctx.logger('git-webhook')
   try {
     const repoUrl = payload.repository?.url // e.g. https://api.github.com/repos/owner/repo
     const before = payload.before
     const after = payload.after
 
+    if (config.debugger) {
+      logger.info(`[Debug Diff] repoUrl: ${repoUrl}, before: ${before}, after: ${after}`)
+    }
+
     // Skip if missing info or new branch/tag (zeros)
     if (!repoUrl || !before || !after || /^0+$/.test(before) || /^0+$/.test(after)) {
+      if (config.debugger) logger.info(`[Debug Diff] 跳过获取 Diff: 参数不完整或为新分支/标签`)
       return null
     }
 
@@ -466,11 +479,26 @@ async function fetchGithubDiff(ctx: Context, config: Config, payload: any): Prom
       headers['Authorization'] = `token ${config.github.apiToken}`
     }
 
-    // ctx.logger('git-webhook').debug(`Fetching diff from ${compareUrl}`)
+    if (config.debugger) {
+      logger.info(`[Debug Diff] 正在请求 Diff: ${compareUrl}`)
+      logger.info(`[Debug Diff] Headers: ${JSON.stringify(headers)}`)
+    }
+
     const diff = await ctx.http.get(compareUrl, { headers, responseType: 'text' })
+    
+    if (config.debugger) {
+      logger.info(`[Debug Diff] Diff 获取成功，长度: ${diff.length}`)
+    }
+    
     return diff
   } catch (e) {
-    // ctx.logger('git-webhook').warn('Failed to fetch diff:', e)
+    if (config.debugger) {
+      logger.error(`[Debug Diff] 获取 Diff 失败:`, e)
+      if (e.response) {
+        logger.error(`[Debug Diff] 错误状态码: ${e.response.status}`)
+        logger.error(`[Debug Diff] 错误内容: ${JSON.stringify(e.response.data)}`)
+      }
+    }
     return null
   }
 }
@@ -517,7 +545,7 @@ async function analyzeCode(ctx: Context, config: Config, diff: string, commits: 
       ctx.logger('git-webhook').warn(`Failed to create chat model: ${config.ai.model}`)
       return null
     }
-    
+
     if (config.debugger) ctx.logger('git-webhook').info('[Health Check] AI 模型创建成功，正在调用模型接口...')
     const response = await model.invoke([
       { role: 'system', content: prompt },
